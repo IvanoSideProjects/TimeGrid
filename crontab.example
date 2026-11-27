@@ -1,0 +1,3 @@
+# TimeGrid monthly backup: 1st of the month at 02:00 (server time). install.sh adds this line to root's crontab.
+# Adjust the path if the application is not installed in /opt/timegrid.
+0 2 1 * * /opt/timegrid/backup_to_csv.sh >> /var/log/timegrid-backup.log 2>&1

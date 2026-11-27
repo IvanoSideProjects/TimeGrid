@@ -1,0 +1,111 @@
+# Rendered by the nginx image at start-up (envsubst): only ${DOMAIN} is substituted.
+# Cache-Control for the SPA: HTML/JS/CSS are revalidated (ETag) on every load, so a deployment is visible at once;
+# fonts never change and are cached for a month.
+
+limit_req_zone $binary_remote_addr zone=login:1m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=api:5m rate=30r/s;
+
+# Docker's embedded DNS: the upstream is re-resolved (a rebuilt/restarted "app" container gets a new address), and nginx
+# still starts when the API is down (clients then get 502 and the frontend switches to its offline mode).
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+server_tokens off;
+gzip on;
+gzip_types text/css application/javascript application/json image/svg+xml;
+gzip_min_length 512;
+
+# ---------------------------------------------------------------- port 80: Let's Encrypt challenge + redirect
+server {
+    listen 80 default_server;
+    server_name ${DOMAIN};
+
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+
+    location = /healthz { access_log off; default_type text/plain; return 200 "ok\n"; }
+
+    location / { return 301 https://$host$request_uri; }
+}
+
+# ---------------------------------------------------------------- port 443: the application
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${DOMAIN};
+
+    # certificate paths are chosen by tls-select.sh: Let's Encrypt when it exists, a temporary self-signed one before
+    include /etc/nginx/tls-active.conf;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:2m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    root /usr/share/nginx/html;
+    index index.html;
+    client_max_body_size 256k;
+
+    include /etc/nginx/security-headers.conf;
+
+    # ---- API: proxied to the Node container (never exposed directly)
+    location ^~ /api/ {
+        limit_req zone=api burst=60 nodelay;
+        set $upstream http://app:3000;
+        proxy_pass $upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+        include /etc/nginx/security-headers.conf;
+        add_header Cache-Control "no-store" always;
+    }
+
+    # ---- calendar subscription links: the address holds the person's private token, so it is never logged
+    location ^~ /api/ical/ {
+        access_log off;
+        limit_req zone=api burst=20 nodelay;
+        set $upstream http://app:3000;
+        proxy_pass $upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        include /etc/nginx/security-headers.conf;
+    }
+
+    # ---- password guessing: 10 attempts / minute / address on top of the application's own limiter
+    location = /api/auth/login {
+        limit_req zone=login burst=5 nodelay;
+        limit_req_status 429;
+        set $upstream http://app:3000;
+        proxy_pass $upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        include /etc/nginx/security-headers.conf;
+        add_header Cache-Control "no-store" always;
+    }
+
+    # ---- static frontend
+    location ~* \.(woff2?|ttf)$ {
+        expires 30d;
+        add_header Cache-Control "public, max-age=2592000, immutable" always;
+        include /etc/nginx/security-headers.conf;
+    }
+
+    location / {
+        try_files $uri $uri/index.html =404;
+        add_header Cache-Control "no-cache" always;
+        include /etc/nginx/security-headers.conf;
+    }
+
+    location ~ /\. { deny all; }
+}

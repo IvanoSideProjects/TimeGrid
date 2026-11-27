@@ -1,0 +1,40 @@
+# ---- live data: NEVER commit (real database, passwords, certificates, backups) ----
+.env
+data/
+data-dev/
+data-test/
+backups/
+certbot/
+*.db
+*.db-wal
+*.db-shm
+pre-migration/
+# Export archives include the database, credentials and certificates (custom names allowed).
+*.tar.gz
+
+# ---- dependencies and tools ----
+node_modules/
+.npm/
+playwright-report/
+test-results/
+
+# ---- LaTeX build leftovers (the PDFs themselves are kept) ----
+*.aux
+*.fls
+*.fdb_latexmk
+*.log
+*.out
+*.toc
+*.xdv
+*.synctex.gz
+
+# ---- editors / OS ----
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- server-local settings (e.g. a Cloudflare tunnel): kept on the server, never in git ----
+docker-compose.override.yml

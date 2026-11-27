@@ -1,0 +1,76 @@
+# TimeGrid production stack: nginx (static frontend + TLS) -> Node API -> SQLite file on the HOST disk.
+#   docker compose up -d --build
+# All persistent state lives in host folders (bind mounts) next to this file, never in Docker-managed volumes:
+#   ./data  (database)   ./certbot  (certificates)   ${BACKUP_DIR} (monthly CSV backups)
+name: timegrid
+
+services:
+  app:
+    build: { context: ., target: app }
+    image: timegrid-app:local
+    container_name: timegrid-app
+    restart: unless-stopped
+    init: false                       # tini is already PID 1 in the image
+    environment:
+      TZ: ${APP_TIMEZONE:-Europe/Paris}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Paris}
+      TRUST_PROXY: "1"                # real client address + HTTPS detection come from nginx
+      COOKIE_SECURE: "1"
+      INITIAL_ADMIN_LOGIN: ${INITIAL_ADMIN_LOGIN:-}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+      LOG_REQUESTS: ${LOG_REQUESTS:-1}
+    volumes:
+      - ./data:/app/data              # SQLite file + WAL + pre-migration copies (local disk: WAL does not work on NFS)
+      - ${BACKUP_DIR:-/backups}:/backups
+    mem_limit: 128m                   # measured: ~70 MB under load; the Node heap is capped at 64 MB in the image
+    memswap_limit: 128m
+    stop_grace_period: 20s            # SIGTERM -> checkpoint the WAL -> exit 0
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+    # no published ports: only nginx can reach the API
+
+  web:
+    build: { context: ., target: web }
+    image: timegrid-web:local
+    container_name: timegrid-web
+    restart: unless-stopped
+    init: true
+    depends_on: [app]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env (e.g. planning.clientdomain.fr)}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./certbot/conf:/etc/letsencrypt:ro
+      - ./certbot/www:/var/www/certbot:ro
+    mem_limit: 32m
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+
+  # Obtains the Let's Encrypt certificate (retrying hourly until DNS + port 80 are reachable), then renews twice a day.
+  # It sleeps almost all the time: python only runs for a few seconds per attempt.
+  certbot:
+    image: certbot/certbot:v3.0.1
+    container_name: timegrid-certbot
+    restart: unless-stopped
+    depends_on: [web]
+    environment:
+      DOMAIN: ${DOMAIN}
+      LETSENCRYPT_EMAIL: ${LETSENCRYPT_EMAIL:?set LETSENCRYPT_EMAIL in .env}
+      CERTBOT_EXTRA: ${CERTBOT_EXTRA:-}   # e.g. --test-cert while experimenting (avoids rate limits)
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        trap 'exit 0' TERM
+        until certbot certonly --webroot -w /var/www/certbot -d "$$DOMAIN" -m "$$LETSENCRYPT_EMAIL" \
+              --agree-tos --no-eff-email --non-interactive --keep-until-expiring $$CERTBOT_EXTRA; do
+          echo "certificate not obtained yet (DNS / port 80?) - retrying in 1 hour"; sleep 3600 & wait $$!
+        done
+        while :; do
+          certbot renew --webroot -w /var/www/certbot --quiet $$CERTBOT_EXTRA || true
+          sleep 43200 & wait $$!
+        done
+    volumes:
+      - ./certbot/conf:/etc/letsencrypt
+      - ./certbot/www:/var/www/certbot
+    mem_limit: 128m
+    logging: { driver: json-file, options: { max-size: "5m", max-file: "2" } }

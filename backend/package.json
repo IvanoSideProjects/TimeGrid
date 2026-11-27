@@ -1,0 +1,16 @@
+{
+  "name": "timegrid-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TimeGrid API - zero runtime dependencies (Node built-ins only: node:http, node:sqlite, node:crypto)",
+  "type": "module",
+  "engines": { "node": ">=22.16" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-timeout=120000 \"tests/*.test.js\"",
+    "migrate": "node --disable-warning=ExperimentalWarning src/db/migrate-cli.js",
+    "seed-demo": "node --disable-warning=ExperimentalWarning src/cli/seed-demo.js",
+    "reset-password": "node --disable-warning=ExperimentalWarning src/cli/reset-password.js"
+  },
+  "dependencies": {}
+}

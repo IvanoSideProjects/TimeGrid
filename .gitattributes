@@ -1,0 +1,31 @@
+# Line endings: the server runs Linux. Shell scripts, the Dockerfile and nginx files MUST keep LF even when
+# the repository is cloned on Windows (a CRLF shell script fails inside the container with "bad interpreter").
+* text=auto eol=lf
+
+*.sh         text eol=lf
+Dockerfile   text eol=lf
+*.conf       text eol=lf
+*.template   text eol=lf
+*.sql        text eol=lf
+*.js         text eol=lf
+*.mjs        text eol=lf
+*.json       text eol=lf
+*.md         text eol=lf
+*.tex        text eol=lf
+*.yml        text eol=lf
+
+# Binary files: never touched.
+*.png    binary
+*.jpg    binary
+*.ico    binary
+*.pdf    binary
+*.woff   binary
+*.woff2  binary
+*.db     binary
+*.zip    binary
+
+# Generated / vendored: keep out of diffs and language statistics.
+frontend/css/tailwind.css         linguist-generated
+frontend/tools/tailwind-runtime.js linguist-vendored
+frontend/vendor/**                linguist-vendored
+package-lock.json                 linguist-generated
